@@ -1,0 +1,5 @@
+# Bundle patch: register the host half. The browser half is discovered through
+# package.json's dsh.client declaration.
+- insert:
+    - id: local-voice
+      name: 'dsh-local-voice'
