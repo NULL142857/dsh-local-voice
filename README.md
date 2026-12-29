@@ -14,7 +14,7 @@ GitHub: <https://github.com/NULL142857/dsh-local-voice>
   4. **说完之后**：放进发送框（不发送） / 直接发送
   5. **识别模型**：从简约列表中选择本地模型，可导入自己的 Whisper 模型，也可删除已导入的模型
 - 输入框右侧有麦克风按钮，设置页有“语音输入”分区
-- 界面支持 **简体中文 / English**，跟随 DSH 自身的语言选择（默认按系统/浏览器语言）；插件内没有单独的语言设置
+- 界面支持 **简体中文 / English / 日本語 / Español / Français / Deutsch / Русский / Português**，完整覆盖 DSH 官方内置的 8 种界面语言，自动跟随 DSH 自身的语言选择（默认按系统/浏览器语言）；插件内没有单独的语言设置，切换后由 DSH 的 locale 服务立即刷新界面
 - 使用本机 GPU（NVIDIA CUDA）加速（如果可用），否则自动回退 CPU
 - 支持 Windows 桌面版（DSH 0.2.0-rc.2 实测目标）
 
@@ -130,7 +130,7 @@ dsh plugin --profile desktop add "C:\path\to\dsh-local-voice"
 npm test
 ```
 
-测试使用 Node 内置测试运行器，覆盖模型选择持久化、重启后名称解析、缺失回退、环境变量覆盖、GGUF 架构识别、非 Whisper 模型拒绝、流式导入校验、删除与默认模型保护，以及 Host HTTP 路由。
+测试使用 Node 内置测试运行器，覆盖 8 种官方界面语言词典的键集、非空值、占位符一致性，以及模型选择持久化、重启后名称解析、缺失回退、环境变量覆盖、GGUF 架构识别、非 Whisper 模型拒绝、流式导入校验、删除与默认模型保护，还有 Host HTTP 路由。
 
 ## License
 
