@@ -1,9 +1,12 @@
 {
   "name": "dsh-local-voice",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DSH 本地多语言语音输入插件：本地 Whisper，支持麦克风设备选择、快捷键、按住/点按切换、填入草稿或自动发送。",
   "license": "MIT",
   "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",

@@ -5,12 +5,14 @@ DeepSeek Harness（DSH）的本地多语言语音输入插件。
 GitHub: <https://github.com/NULL142857/dsh-local-voice>
 
 - 本地 **Whisper large-v3 Q5**（whisper.cpp v1.9.2），多国语言自动检测，音频不离开本机
+- 可在设置中选择已导入的其他 whisper.cpp 模型，模型名称由实际选择的文件自动得出
 - 常驻 `whisper-server` 保持模型热加载；首次识别后无请求 10 分钟会自动退出并释放显存，下次识别自动重启
-- 恰好四个设置：
+- 设置保持精简：
   1. **收音设备**：选择电脑上的麦克风；设备失效时回退到系统默认
   2. **快捷键**：可录制；支持 `F1–F12` 或 `Ctrl / Alt / Shift` 组合
   3. **触发方式**：按住说话（松开结束） / 按一下开始，再按一下结束
   4. **说完之后**：放进发送框（不发送） / 直接发送
+  5. **识别模型**：从简约列表中选择本地模型，也可导入自己的 `.bin` / `.gguf` 模型
 - 输入框右侧有麦克风按钮，设置页有“语音输入”分区
 - 界面支持 **简体中文 / English**，跟随 DSH 自身的语言选择（默认按系统/浏览器语言）；插件内没有单独的语言设置
 - 使用本机 GPU（NVIDIA CUDA）加速（如果可用），否则自动回退 CPU
@@ -68,6 +70,19 @@ dsh plugin --profile desktop add "C:\path\to\dsh-local-voice"
 3. 松开 / 第二次按下后，文字会写入草稿；设置为“直接发送”时自动提交。
 4. `Esc` 可以取消当前录音或识别；也可以点击浮层里的“取消”。
 
+## 模型选择与导入
+
+位置：**设置 → 语音输入 → 本地识别**。
+
+- 模型列表显示 `%DSH_HOME%\voice-local\models\` 中可用的 whisper.cpp 模型（`.bin` / `.gguf`，大于 1 MB），默认模型排在最前。
+- 点击 **导入模型…** 选择本机模型文件。插件会把文件流式复制到 `voice-local\models\`，不会引用原文件路径，也不会自动上网下载模型；导入过程显示进度，单个文件上限 16 GB。
+- 导入成功后会自动选中该模型并写入 `settings.json` 的 `model` 字段。也可以随时从下拉列表切换；选择会立即保存，**下次识别时生效，并在 DSH 完全重启后保持**。
+- 状态行的名称来自实际生效的模型文件名（去掉扩展名和开头的 `ggml-`，例如 `ggml-large-v3-turbo-q5_0.bin` 显示为 `large-v3-turbo-q5_0`），不再写死 `large-v3 Q5`。
+- 如果之前选择的模型文件被删除或改名，状态行会提示并回退到默认模型；重新选择其他模型即可恢复。
+- 同名模型不会覆盖，需先重命名待导入文件。导入时会校验文件大小和 GGML/GGUF 文件头；模型与当前 whisper.cpp 运行时的实际兼容性会在首次识别时确认。
+- 设置 `DSH_VOICE_LOCAL_MODEL` 时，该显式路径优先，界面列表会显示只读提示；移除该环境变量并重启后即可在界面切换。
+- 选择新模型后的下一次识别会自动停掉旧的 `whisper-server`、加载新模型，无需为了切换再次下载运行时。
+
 ## 设置说明
 
 | 设置 | 取值 | 说明 |
@@ -76,10 +91,11 @@ dsh plugin --profile desktop add "C:\path\to\dsh-local-voice"
 | 快捷键 | F1–F12 或带修饰键的组合 | 在 DSH 页面内有效（不是操作系统全局热键） |
 | 触发方式 | 按住 / 点按切换 | 输入框按钮也遵循同一方式 |
 | 说完之后 | 放进发送框 / 直接发送 | 直接发送前请留意同音字和专有名词 |
+| 识别模型 | 模型列表 / 导入模型 | 选择保存于 `settings.json`；导入文件保存在 `voice-local\models\`；重启后继续使用所选模型 |
 
 ## 准确度说明
 
-- 默认模型是 Whisper **large-v3 Q5_0**，不是 tiny/base/small；在本地可选模型中兼顾多语言准确率。
+- 默认模型是 Whisper **large-v3 Q5_0**，不是 tiny/base/small；在本地可选模型中兼顾多语言准确率。导入 turbo / medium / small 等模型后可按速度与准确率自行取舍。
 - 解码使用 beam size 5 / best-of 5，并启用 non-speech token 抑制。
 - 录音先在浏览器端去静音、归一化到 16 kHz 单声道 PCM16，再交给 whisper.cpp。
 - 语言自动检测（`-l auto`），不要求用户每次切换语言；短句语言检测偶尔会误判，这是自动识别的固有限制。
@@ -88,21 +104,30 @@ dsh plugin --profile desktop add "C:\path\to\dsh-local-voice"
 
 - 音频只发送给 DSH 本机 host 的 `/voice-local/transcribe`；随后写入临时文件交给本地 `whisper-cli.exe`，完成即删除。
 - 本插件不包含任何云端语音识别、遥测或上传逻辑。
-- 设置保存在 `%DSH_HOME%\voice-local\settings.json`（不含音频、密钥）。
+- 设置保存在 `%DSH_HOME%\voice-local\settings.json`（含收音设备、快捷键、触发方式、发送方式与所选模型文件名；不含音频、密钥）。导入的模型保存在 `%DSH_HOME%\voice-local\models\`。
 - 识别后的文本才会由你选择的“填入草稿 / 直接发送”进入 DSH 会话；进入会话后的内容按 DSH 自己的会话/模型规则处理。
 
 ## 已知边界
 
 - 快捷键是页面内热键，DSH 窗口不在前台时不能触发；全局热键需要额外的系统级键盘钩子，当前未实现。
-- 模型为量化版；如需更高准确率可替换 `models` 下的模型并设置环境变量 `DSH_VOICE_LOCAL_MODEL`。
+- 默认模型为量化版；如需更高准确率或更快速度，可在界面选择或导入其他尺寸/量化的模型。
+- 模型导入只校验文件名、大小与文件头，不运行完整推理测试；若模型与内置 whisper.cpp v1.9.2 不兼容，会在首次识别时失败，重新选择其他模型即可。导入上限为 16 GB，且不会覆盖同名文件。
 - 首次下载体积较大；已准备后完全离线。
 - 仅支持 Windows x64 运行时下载（whisper.cpp 的其他平台运行时可通过 `DSH_VOICE_LOCAL_RUNTIME_DIR` 手动指定）。
 
 ## 环境变量（可选）
 
-- `DSH_VOICE_LOCAL_MODEL`：自定义 ggml 模型文件路径
+- `DSH_VOICE_LOCAL_MODEL`：自定义 ggml/gguf 模型文件路径，优先级高于界面选择；设置后界面模型选择被锁定
 - `DSH_VOICE_LOCAL_RUNTIME_DIR`：包含 `whisper-cli(.exe)` 的目录（跳过自动下载）
 - `DSH_HOME`：DSH 数据根目录（默认 `~/.dsh`）
+
+## 本地开发与测试
+
+```powershell
+npm test
+```
+
+测试使用 Node 内置测试运行器，覆盖模型选择持久化、重启后名称解析、缺失回退、环境变量覆盖、流式导入校验以及 Host HTTP 路由。
 
 ## License
 
