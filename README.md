@@ -118,10 +118,12 @@ dsh plugin --profile desktop add "C:\path\to\dsh-local-voice"
 - 首次下载体积较大；已准备后完全离线。
 - 仅支持 Windows x64 运行时下载（whisper.cpp 的其他平台运行时可通过 `DSH_VOICE_LOCAL_RUNTIME_DIR` 手动指定）。
 
-## 环境变量（可选）
+## 环境变量（可选，高级用法）
 
-- `DSH_VOICE_LOCAL_MODEL`：自定义 whisper.cpp 兼容模型文件路径，优先级高于界面选择；设置后界面模型选择被锁定
-- `DSH_VOICE_LOCAL_RUNTIME_DIR`：包含 `whisper-cli(.exe)` 的目录（跳过自动下载）
+日常使用请直接在 **设置 → 语音输入 → 本地识别** 中选择或导入模型；以下变量只用于高级覆盖：
+
+- `DSH_VOICE_LOCAL_MODEL`：直接指定任意位置的 whisper.cpp 兼容模型文件（不必位于 `voice-local\models\`），优先于界面选择；设置后界面模型选择会被锁定并显示只读提示，移除该变量并重启 DSH 即可恢复界面切换。适合固定配置、脚本启动或模型文件放在其他磁盘的场景。
+- `DSH_VOICE_LOCAL_RUNTIME_DIR`：包含 `whisper-cli(.exe)` 的目录（跳过自动下载；自定义编译或非 Windows 平台可用）
 - `DSH_HOME`：DSH 数据根目录（默认 `~/.dsh`）
 
 ## 本地开发与测试
