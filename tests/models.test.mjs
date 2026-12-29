@@ -7,10 +7,13 @@ import path from "node:path";
 import { DEFAULT_MODEL_FILE, readSettings, writeSettings } from "../lib/settings.js";
 import {
 	MIN_MODEL_BYTES,
+	describeModelIssue,
 	displayNameForFile,
 	importModelFromRequest,
+	inspectModelFile,
 	listModels,
 	modelsDir,
+	removeModelFile,
 	resolveActiveModel
 } from "../lib/models.js";
 
@@ -28,6 +31,19 @@ function fakeModel(size = MIN_MODEL_BYTES + 64, magic = "lmgg") {
 	const buffer = Buffer.alloc(size);
 	buffer.write(magic, 0, "latin1");
 	return buffer;
+}
+
+function fakeGguf(architecture, name, size = MIN_MODEL_BYTES + 1024) {
+	const parts = [];
+	const u32 = (value) => { const b = Buffer.alloc(4); b.writeUInt32LE(value); return b; };
+	const u64 = (value) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(value)); return b; };
+	const str = (value) => { const b = Buffer.from(value, "utf8"); return Buffer.concat([u64(b.length), b]); };
+	const kvString = (key, value) => Buffer.concat([str(key), u32(8), str(value)]);
+	parts.push(Buffer.from("GGUF", "latin1"), u32(3), u64(0), u64(2));
+	parts.push(kvString("general.architecture", architecture));
+	parts.push(kvString("general.name", name));
+	const metadata = Buffer.concat(parts);
+	return metadata.length >= size ? metadata : Buffer.concat([metadata, Buffer.alloc(size - metadata.length)]);
 }
 
 function putModel(home, name, buffer = fakeModel()) {
@@ -149,6 +165,59 @@ test("reports a broken models directory as an error rather than an empty list", 
 		mkdirSync(root, { recursive: true });
 		writeFileSync(path.join(root, "models"), "not a directory");
 		assert.throws(() => listModels(), (error) => error.code === "model-list-failed" && error.status === 500);
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+test("distinguishes legacy Whisper candidates from GGUF models for other architectures", () => {
+	const home = makeHome();
+	try {
+		const whisperFile = putModel(home, "ggml-whisper.bin");
+		let info = inspectModelFile(whisperFile);
+		assert.equal(info.ok, true);
+		assert.equal(info.container, "ggml");
+
+		const whisperGguf = putModel(home, "whisper.gguf", fakeGguf("whisper", "Whisper test"));
+		info = inspectModelFile(whisperGguf);
+		assert.equal(info.ok, true);
+		assert.equal(info.container, "gguf");
+		assert.equal(info.architecture, "whisper");
+
+		const qwen = putModel(home, "Qwen3-ASR-1.7B.Q6_K.gguf", fakeGguf("qwen3vl", "Qwen3 ASR 1.7B"));
+		info = inspectModelFile(qwen);
+		assert.equal(info.ok, false);
+		assert.equal(info.reason, "unsupported-architecture");
+		assert.equal(info.architecture, "qwen3vl");
+		const issue = describeModelIssue("Qwen3-ASR-1.7B.Q6_K.gguf", info);
+		assert.match(issue, /qwen3vl/);
+		assert.match(issue, /Whisper/);
+
+		const translator = putModel(home, "Hy-MT3.gguf", fakeGguf("hunyuan-dense", "Hy-MT3"));
+		info = inspectModelFile(translator);
+		assert.equal(info.reason, "unsupported-architecture");
+		assert.equal(info.architecture, "hunyuan-dense");
+
+		writeFileSync(path.join(modelsDir(), "wrong.bin"), fakeModel(undefined, "NOPE"));
+		assert.equal(inspectModelFile(path.join(modelsDir(), "wrong.bin")).reason, "invalid-format");
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+test("removes imported models but protects the default model", async () => {
+	const home = makeHome();
+	try {
+		putModel(home, DEFAULT_MODEL_FILE);
+		const imported = putModel(home, "ggml-imported-q5_1.bin");
+		await removeModelFile("ggml-imported-q5_1.bin");
+		assert.equal(statSync(imported, { throwIfNoEntry: false }), undefined);
+		assert.deepEqual(listModels().models.map((m) => m.file), [DEFAULT_MODEL_FILE]);
+
+		await assert.rejects(removeModelFile(DEFAULT_MODEL_FILE), (error) => error.code === "protected-model" && error.status === 400);
+		await assert.rejects(removeModelFile("not-there.bin"), (error) => error.code === "model-not-found" && error.status === 404);
+		await assert.rejects(removeModelFile("../outside.bin"), (error) => error.code === "bad-model-name" && error.status === 400);
+		assert.equal(statSync(path.join(modelsDir(), DEFAULT_MODEL_FILE)).isFile(), true);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}

@@ -10,6 +10,15 @@ import { DEFAULT_MODEL_FILE } from "../lib/settings.js";
 const OLD_HOME = process.env.DSH_HOME;
 const OLD_MODEL = process.env.DSH_VOICE_LOCAL_MODEL;
 
+function fakeGguf(architecture, name) {
+	const u32 = (value) => { const b = Buffer.alloc(4); b.writeUInt32LE(value); return b; };
+	const u64 = (value) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(value)); return b; };
+	const str = (value) => { const b = Buffer.from(value, "utf8"); return Buffer.concat([u64(b.length), b]); };
+	const kv = (key, value) => Buffer.concat([str(key), u32(8), str(value)]);
+	const metadata = Buffer.concat([Buffer.from("GGUF", "latin1"), u32(3), u64(0), u64(2), kv("general.architecture", architecture), kv("general.name", name)]);
+	return Buffer.concat([metadata, Buffer.alloc(1024 * 1024 + 64 - metadata.length)]);
+}
+
 test("host routes list, import and persist model selection over real HTTP", async () => {
 	const home = mkdtempSync(path.join(os.tmpdir(), "dsh-voice-http-test-"));
 	process.env.DSH_HOME = home;
@@ -53,6 +62,8 @@ test("host routes list, import and persist model selection over real HTTP", asyn
 		let body = await response.json();
 		assert.equal(body.ok, true);
 		assert.deepEqual(body.models.map((model) => model.file), [DEFAULT_MODEL_FILE]);
+		assert.equal(body.models[0].valid, null); // no fake runtime installed in this HTTP fixture
+		assert.equal(body.models[0].reason, "runtime-missing");
 		assert.equal(body.envOverride, false);
 
 		response = await fetch(base + "/models/import?name=" + encodeURIComponent("ggml-turbo.gguf"), {
@@ -66,6 +77,17 @@ test("host routes list, import and persist model selection over real HTTP", asyn
 		assert.equal(body.model.file, "ggml-turbo.gguf");
 		assert.equal(body.model.displayName, "turbo");
 		assert.equal(readdirSync(models).includes("ggml-turbo.gguf"), true);
+
+		response = await fetch(base + "/models/import?name=" + encodeURIComponent("new-translator.gguf"), {
+			method: "POST",
+			headers: { "content-type": "application/octet-stream" },
+			body: fakeGguf("hunyuan-dense", "Hy-MT3")
+		});
+		assert.equal(response.status, 400);
+		body = await response.json();
+		assert.equal(body.error.code, "invalid-model");
+		assert.match(body.error.message, /hunyuan-dense/);
+		assert.equal(readdirSync(models).includes("new-translator.gguf"), false);
 
 		response = await fetch(base + "/models/import?name=" + encodeURIComponent("ggml-turbo.gguf"), {
 			method: "POST",
@@ -85,6 +107,15 @@ test("host routes list, import and persist model selection over real HTTP", asyn
 		body = await response.json();
 		assert.equal(body.error.code, "bad-model-name");
 
+		const invalidName = "Qwen3-ASR-1.7B.Q6_K.gguf";
+		writeFileSync(path.join(models, invalidName), fakeGguf("qwen3vl", "Qwen3 ASR 1.7B"));
+		response = await fetch(base + "/models");
+		body = await response.json();
+		const invalidEntry = body.models.find((model) => model.file === invalidName);
+		assert.equal(invalidEntry.valid, false);
+		assert.equal(invalidEntry.reason, "unsupported-architecture");
+		assert.equal(invalidEntry.architecture, "qwen3vl");
+
 		response = await fetch(base + "/settings", { method: "GET" });
 		const settings = (await response.json()).settings;
 		assert.equal(settings.model, DEFAULT_MODEL_FILE);
@@ -102,7 +133,36 @@ test("host routes list, import and persist model selection over real HTTP", asyn
 		body = await response.json();
 		assert.equal(body.selected, "ggml-turbo.gguf");
 		assert.equal(body.effective, "ggml-turbo.gguf");
-		assert.equal(body.models.length, 2);
+		assert.equal(body.models.length, 3);
+
+		response = await fetch(base + "/models?name=" + encodeURIComponent(invalidName), { method: "DELETE" });
+		assert.equal(response.status, 200);
+		body = await response.json();
+		assert.equal(body.deleted, invalidName);
+		assert.equal(body.switchedToDefault, false);
+		assert.equal(readdirSync(models).includes(invalidName), false);
+
+		response = await fetch(base + "/models?name=" + encodeURIComponent("ggml-turbo.gguf"), { method: "DELETE" });
+		assert.equal(response.status, 200);
+		body = await response.json();
+		assert.equal(body.deleted, "ggml-turbo.gguf");
+		assert.equal(body.switchedToDefault, true);
+		assert.equal(body.settings.model, DEFAULT_MODEL_FILE);
+		assert.equal(readdirSync(models).includes("ggml-turbo.gguf"), false);
+
+		response = await fetch(base + "/models?name=" + encodeURIComponent(DEFAULT_MODEL_FILE), { method: "DELETE" });
+		assert.equal(response.status, 400);
+		body = await response.json();
+		assert.equal(body.error.code, "protected-model");
+
+		response = await fetch(base + "/models?name=" + encodeURIComponent("not-there.bin"), { method: "DELETE" });
+		assert.equal(response.status, 404);
+		body = await response.json();
+		assert.equal(body.error.code, "model-not-found");
+
+		response = await fetch(base + "/settings");
+		body = await response.json();
+		assert.equal(body.settings.model, DEFAULT_MODEL_FILE);
 	} finally {
 		await new Promise((resolve) => server.close(resolve));
 		for (const dispose of cleanups.reverse()) {

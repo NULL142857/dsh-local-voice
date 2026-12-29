@@ -59,7 +59,22 @@ test("every static client locale key has an English translation and the model UI
 		"saving: true",
 		"await syncSettingsFromHost()",
 		"modelsUnavailable",
-		"model-list-failed"
+		"model-list-failed",
+		"handleDeleteModel",
+		"删除当前模型",
+		"invalidModels",
+		"validationProblemText",
+		"所选模型 {name} 无法用于语音输入：{reason}",
+		"/models?name=",
+		"switchedToDefault",
+		"DELETE",
+		"已删除 {name}，已切换到默认模型",
+		"不兼容：{name} — {reason}",
+		"modelValidating",
+		"正在验证 {name}…",
+		"正在验证本地模型…",
+		"await refreshStatus()",
+		"await refreshModels()"
 	]) {
 		assert.ok(code.includes(needle), "client includes " + needle);
 	}
